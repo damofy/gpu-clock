@@ -34,7 +34,7 @@ $gpuClock = '.\build\gpu-clock.exe'
 | `set --gpu INDEX --domain core --reduce PERCENT` | 写入 5、10、15 或 20 档中的一档，并读回确认。 |
 | `reset --gpu INDEX --domain core` | 将核心频率设置写回厂商默认值，并读回确认。 |
 
-`status`、`set` 和 `reset` 均须显式指定 `--domain core`。
+`status`、`set` 和 `reset` 均须显式指定 `--domain core`。升级后，请给旧脚本中的这三条命令补上该参数。省略时，工具会输出 `Specify --domain core.` 并返回退出码 `2`。
 
 序号从 **0** 开始。设备变化时先重新运行 `list` 确认序号。脚本可以把 `--gpu INDEX` 换成 `--id "PNP_INSTANCE_ID"`，使用 `list` 输出的完整实例 ID。PowerShell 里请给 ID 加引号，因为它可能包含 `&`。硬件或系统变更后，重新确认 ID。
 
