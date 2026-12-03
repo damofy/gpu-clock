@@ -47,10 +47,12 @@ struct Gpu
 };
 
 enum class Action { status, set, reset };
+enum class ClockDomain { core, memory };
 
 struct Request
 {
     Action action;
+    ClockDomain domain;
     int reduction = 0;
 };
 
@@ -66,6 +68,7 @@ struct ClockSetting
     int minimum;
     int maximum;
     int step;
+    int offsetUnitsPerMHz = 1;
 };
 
 std::string Utf8(std::wstring_view value);

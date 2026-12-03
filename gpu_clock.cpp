@@ -17,9 +17,9 @@ constexpr std::string_view usage = R"(Usage:
   gpu-clock list
   gpu-clock count
   gpu-clock name   (--gpu INDEX | --id PNP_INSTANCE_ID)
-  gpu-clock status (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core
-  gpu-clock set    (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core --reduce 5|10|15|20
-  gpu-clock reset  (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core
+  gpu-clock status (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core|memory
+  gpu-clock set    (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core|memory --reduce 5|10|15|20
+  gpu-clock reset  (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core|memory
 )";
 
 std::optional<unsigned> RegistryDword(HDEVINFO devices, SP_DEVINFO_DATA& device, DWORD property)
@@ -129,6 +129,7 @@ struct Arguments
     std::wstring_view verb;
     std::optional<size_t> index;
     std::wstring_view id;
+    std::optional<ClockDomain> domain;
     int reduction = 0;
 };
 
@@ -148,7 +149,6 @@ Arguments Parse(std::span<wchar_t*> argv)
     if (argv.size() < 4 || argv.size() % 2 != 0)
         throw Error(ExitCode::usage, "Expected option/value pairs.");
     const bool requiresDomain = args.verb != L"name";
-    bool domainSpecified = false;
     for (size_t i = 2; i < argv.size(); i += 2)
     {
         const std::wstring_view option(argv[i]), value(argv[i + 1]);
@@ -156,11 +156,14 @@ Arguments Parse(std::span<wchar_t*> argv)
             args.index = ParseUnsigned(value);
         else if (option == L"--id" && !args.index && args.id.empty() && !value.empty())
             args.id = value;
-        else if (option == L"--domain" && requiresDomain && !domainSpecified)
+        else if (option == L"--domain" && requiresDomain && !args.domain)
         {
-            if (value != L"core")
-                throw Error(ExitCode::usage, "--domain must be core.");
-            domainSpecified = true;
+            if (value == L"core")
+                args.domain = ClockDomain::core;
+            else if (value == L"memory")
+                args.domain = ClockDomain::memory;
+            else
+                throw Error(ExitCode::usage, "--domain must be core or memory.");
         }
         else if (option == L"--reduce" && args.verb == L"set" && args.reduction == 0)
         {
@@ -174,8 +177,8 @@ Arguments Parse(std::span<wchar_t*> argv)
     }
     if (!args.index && args.id.empty())
         throw Error(ExitCode::usage, "Specify exactly one of --gpu or --id.");
-    if (requiresDomain && !domainSpecified)
-        throw Error(ExitCode::usage, "Specify --domain core.");
+    if (requiresDomain && !args.domain)
+        throw Error(ExitCode::usage, "Specify --domain core or --domain memory.");
     if (args.verb == L"set" && args.reduction == 0)
         throw Error(ExitCode::usage, "set requires --reduce.");
     return args;
@@ -237,7 +240,7 @@ void PrintList(const std::vector<Gpu>& catalog)
         std::string info;
         try
         {
-            info = Tune(gpu, catalog, {Action::status});
+            info = Tune(gpu, catalog, {Action::status, ClockDomain::core});
         }
         catch (const Error& error)
         {
@@ -310,12 +313,13 @@ int wmain(int argc, wchar_t** argv)
             if (args.verb == L"name")
                 std::cout << Utf8(gpu.name) << '\n';
             else if (args.verb == L"status")
-                std::cout << Tune(gpu, catalog, {Action::status}) << '\n';
+                std::cout << Tune(gpu, catalog, {Action::status, *args.domain}) << '\n';
             else
             {
                 RequireAdministrator();
                 const MutationGuard guard;
-                const Request request{args.verb == L"set" ? Action::set : Action::reset, args.reduction};
+                const Request request{args.verb == L"set" ? Action::set : Action::reset,
+                    *args.domain, args.reduction};
                 std::cout << Tune(gpu, catalog, request) << '\n';
             }
         }

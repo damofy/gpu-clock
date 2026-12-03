@@ -105,7 +105,7 @@ public:
     NvapiSession() : active_(NvAPI_Initialize() == NVAPI_OK) {}
     ~NvapiSession() { if (active_) NvAPI_Unload(); }
 
-    std::optional<int> DefaultBoost(const Gpu& gpu) const
+    std::optional<int> DefaultBoost(const Gpu& gpu, NV_GPU_PUBLIC_CLOCK_ID domain) const
     {
         if (!active_ || !gpu.bus || !gpu.address || !gpu.subsystem)
             return std::nullopt;
@@ -140,10 +140,10 @@ public:
         clocks.ClockType = NV_GPU_CLOCK_FREQUENCIES_BOOST_CLOCK;
         if (NvAPI_GPU_GetAllClockFrequencies(match, &clocks) != NVAPI_OK)
             return std::nullopt;
-        const auto& graphics = clocks.domain[NVAPI_GPU_PUBLIC_CLOCK_GRAPHICS];
-        if (!graphics.bIsPresent || graphics.frequency < 1000)
+        const auto& clock = clocks.domain[domain];
+        if (!clock.bIsPresent || clock.frequency < 1000)
             return std::nullopt;
-        return (graphics.frequency + 500) / 1000;
+        return (clock.frequency + 500) / 1000;
     }
 
 private:
@@ -157,21 +157,27 @@ std::string NvidiaClock(const Gpu& gpu, const std::vector<Gpu>& catalog, const R
     const auto device = nvml.FindGpu(gpu, catalog);
     const auto get = nvml.Function<OffsetFn>("nvmlDeviceGetClockOffsets");
     const auto set = nvml.Function<OffsetFn>("nvmlDeviceSetClockOffsets");
+    const bool memory = request.domain == ClockDomain::memory;
+    const auto nvmlDomain = memory ? NVML_CLOCK_MEM : NVML_CLOCK_GRAPHICS;
+    const auto nvapiDomain = memory ? NVAPI_GPU_PUBLIC_CLOCK_MEMORY : NVAPI_GPU_PUBLIC_CLOCK_GRAPHICS;
     const auto read = [&] {
-        ClockOffsetV1 offset{offsetVersion, NVML_CLOCK_GRAPHICS, NVML_PSTATE_0, 0, 0, 0};
+        ClockOffsetV1 offset{offsetVersion, nvmlDomain, NVML_PSTATE_0, 0, 0, 0};
         nvml.Check(get(device, &offset), "nvmlDeviceGetClockOffsets");
         return offset;
     };
     const auto original = read();
     const NvapiSession nvapi;
-    const auto reference = nvapi.DefaultBoost(gpu);
+    const auto reference = nvapi.DefaultBoost(gpu, nvapiDomain);
+    // The NVIDIA memory offset uses the DDR transfer rate. NVAPI reports the
+    // memory clock, so a 1 MHz memory clock reduction takes 2 offset units.
+    constexpr int memoryOffsetUnitsPerMHz = 2;
     const ClockSetting setting{SettingMode::offset, reference, "nvapi-boost-p0",
-        0, original.value, original.minimum, original.maximum, 1};
+        0, original.value, original.minimum, original.maximum, 1, memory ? memoryOffsetUnitsPerMHz : 1};
 
     return ControlClock(request, setting, [&] { return read().value; }, [&](int value) {
-        ClockOffsetV1 offset{offsetVersion, NVML_CLOCK_GRAPHICS, NVML_PSTATE_0, value, 0, 0};
+        ClockOffsetV1 offset{offsetVersion, nvmlDomain, NVML_PSTATE_0, value, 0, 0};
         nvml.Check(set(device, &offset), "nvmlDeviceSetClockOffsets");
-        if (request.action == Action::set && value != original.value && nvapi.DefaultBoost(gpu) != reference)
+        if (request.action == Action::set && value != original.value && nvapi.DefaultBoost(gpu, nvapiDomain) != reference)
             throw Error(ExitCode::unsupported, "The driver-reported Boost reference changed after tuning.");
     });
 }

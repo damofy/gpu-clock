@@ -9,13 +9,14 @@ inline std::optional<int> PresetValue(const ClockSetting& setting, int percent)
         return std::nullopt;
 
     const auto reference = *setting.referenceMHz;
-    const int reduction = static_cast<int>((static_cast<long long>(reference) * percent + 50) / 100);
-    const int target = setting.mode == SettingMode::offset ? setting.defaultValue - reduction
-                                                          : reference - reduction;
+    const long long reduction = (static_cast<long long>(reference) * percent + 50) / 100;
+    const long long target = setting.mode == SettingMode::offset
+        ? setting.defaultValue - reduction * setting.offsetUnitsPerMHz
+        : reference - reduction;
     if (target < setting.minimum || target > setting.maximum)
         return std::nullopt;
 
-    const long long steps = (static_cast<long long>(target) - setting.minimum + setting.step / 2) / setting.step;
+    const long long steps = (target - setting.minimum + setting.step / 2) / setting.step;
     const long long aligned = setting.minimum + steps * setting.step;
     if (aligned > setting.maximum || aligned >= setting.defaultValue)
         return std::nullopt;
@@ -27,6 +28,8 @@ inline std::string DescribeClock(const ClockSetting& setting)
     std::ostringstream out;
     out << "mode=" << (setting.mode == SettingMode::offset ? "offset" : "maximum")
         << " current_mhz=" << setting.currentValue << " default_mhz=" << setting.defaultValue;
+    if (setting.offsetUnitsPerMHz != 1)
+        out << " offset_units_per_mhz=" << setting.offsetUnitsPerMHz;
     if (setting.referenceMHz)
         out << " reference_mhz=" << *setting.referenceMHz << " source=" << setting.referenceSource;
     else
@@ -49,7 +52,7 @@ inline std::string DescribeClock(const ClockSetting& setting)
 inline std::string ControlClock(const Request& request, const ClockSetting& setting,
     const auto& read, const auto& write)
 {
-    if (setting.step <= 0 || setting.minimum > setting.maximum ||
+    if (setting.step <= 0 || setting.offsetUnitsPerMHz <= 0 || setting.minimum > setting.maximum ||
         (setting.referenceMHz && *setting.referenceMHz <= 0))
         throw Error(ExitCode::driver, "The driver returned an invalid clock range or reference.");
 

@@ -2,6 +2,7 @@
 
 #include <ADLX.h>
 #include <IGPUManualGFXTuning.h>
+#include <IGPUManualVRAMTuning.h>
 #include <IGPUTuning.h>
 
 #include <algorithm>
@@ -118,6 +119,44 @@ IADLXGPUPtr FindGpu(const AdlxSession& session, const Gpu& gpu, const std::vecto
 
     throw Error(ExitCode::device, "Could not uniquely match the Windows GPU to an ADLX PnP ID.");
 }
+
+std::string AmdMemoryClock(IADLXGPUTuningServices* tuning, IADLXGPU* device, const Request& request)
+{
+    adlx_bool supported = false;
+    Check(tuning->IsSupportedManualVRAMTuning(device, &supported), "IsSupportedManualVRAMTuning");
+    if (!supported)
+        throw Error(ExitCode::unsupported, "ADLX manual VRAM tuning is unsupported on this GPU.");
+
+    IADLXInterfacePtr manual;
+    Check(tuning->GetManualVRAMTuning(device, &manual), "GetManualVRAMTuning");
+    if (!manual)
+        throw Error(ExitCode::unsupported, "ADLX returned no manual VRAM tuning interface.");
+    IADLXManualVRAMTuning2_1Ptr vram(manual);
+    if (!vram)
+        throw Error(ExitCode::unsupported, "ADLX ManualVRAMTuning2_1 is required to read the factory VRAM frequency.");
+
+    ADLX_IntRange range{};
+    adlx_int factory = 0;
+    Check(vram->GetMaxVRAMFrequencyDefault(&factory), "GetMaxVRAMFrequencyDefault");
+    Check(vram->GetMaxVRAMFrequencyRange(&range), "GetMaxVRAMFrequencyRange");
+    if (factory <= 0 || range.minValue < 0 || factory < range.minValue || factory > range.maxValue)
+        throw Error(ExitCode::unsupported, "ADLX did not report a valid factory maximum VRAM frequency.");
+
+    const auto read = [&] {
+        adlx_int value = 0;
+        Check(vram->GetMaxVRAMFrequency(&value), "GetMaxVRAMFrequency");
+        return value;
+    };
+    const ClockSetting setting{SettingMode::maximum, factory, "adlx-default-vram-max",
+        factory, read(), range.minValue, range.maxValue, range.step};
+    return ControlClock(request, setting, read, [&](int value) {
+        const auto result = vram->SetMaxVRAMFrequency(value);
+        if (result == ADLX_RESET_NEEDED)
+            throw Error(ExitCode::unsupported, "ADLX requires a full tuning reset before manual VRAM changes. "
+                "Check automatic tuning in AMD Software.");
+        Check(result, "SetMaxVRAMFrequency");
+    });
+}
 }
 
 std::string AmdClock(const Gpu& gpu, const std::vector<Gpu>& catalog, const Request& request)
@@ -128,6 +167,9 @@ std::string AmdClock(const Gpu& gpu, const std::vector<Gpu>& catalog, const Requ
     Check(adlxSession.system->GetGPUTuningServices(&tuning), "IADLXSystem::GetGPUTuningServices");
     if (!tuning)
         throw Error(ExitCode::unsupported, "ADLX returned no GPU tuning service.");
+
+    if (request.domain == ClockDomain::memory)
+        return AmdMemoryClock(tuning, device, request);
 
     adlx_bool supported = false;
     Check(tuning->IsSupportedManualGFXTuning(device, &supported), "IsSupportedManualGFXTuning");
