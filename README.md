@@ -66,6 +66,22 @@ $gpuClock = '.\build\gpu-clock.exe'
 | 7 | 读回不匹配，或无法确认回滚 |
 | 8 | 另一个工具实例正在写入，或无法获取写入锁 |
 
+## 显存调频（规划中）
+
+当前发布的 CLI 仅支持 `--domain core`。显存调频计划使用独立的 `--domain memory`，以下为拟定语法，需等功能实现后才能运行。
+
+~~~powershell
+& $gpuClock status --gpu 0 --domain memory
+& $gpuClock set --gpu 0 --domain memory --reduce 5
+& $gpuClock reset --gpu 0 --domain memory
+~~~
+
+- `status` 计划显示显存频率基准、当前配置和可用档位。档位候选为 5%、10%、15%、20%，由显卡驱动报告的范围决定。
+- `set` 计划按显存出厂默认频率计算目标，使用 NVIDIA NVML 显存偏移或 AMD ADLX 显存最高频率接口。修改作用于整张卡，实际频率随负载和驱动调节。
+- `reset` 计划只恢复显存频率配置。设置和恢复需要管理员终端，并在写入后读回核对。
+
+RTX 5060 已验证能读取显存频率和 NVML 偏移范围。显存写入、负载下的实际频率及恢复仍待实机验证。 [NVIDIA NVML 偏移接口](https://docs.nvidia.com/deploy/nvml-api/api/group__nvmlDeviceQueries.html#group__nvmldevicequeries_1gae18e14077ea35602b8b4cc2b7b1cad3a) · [AMD ADLX 显存调频接口](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX/blob/32b5a740d42295c5dfe9026b9f52683da0f3af91/SDK/Include/IGPUManualVRAMTuning.h)
+
 ## 编译
 
 需要 Visual Studio 2022 的 x64 C++ 工具链和 Windows SDK。构建会查找同级 `jx3_hd\head\DevEnv` 中的 NVML 头文件和 NVAPI R510。也可以使用独立安装的 NVIDIA SDK，在 PowerShell 中指定以下三个路径。[NVML](https://developer.nvidia.com/management-library-nvml) · [NVAPI SDK](https://github.com/NVIDIA/nvapi)
