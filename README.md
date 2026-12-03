@@ -11,18 +11,18 @@ $gpuClock = '.\build\gpu-clock.exe'
 & $gpuClock list
 & $gpuClock count
 & $gpuClock name --gpu 0
-& $gpuClock status --gpu 0
+& $gpuClock status --gpu 0 --domain core
 ~~~
 
 在**管理员 PowerShell** 中进入同一目录，再设置或恢复。
 
 ~~~powershell
 $gpuClock = '.\build\gpu-clock.exe'
-& $gpuClock set --gpu 0 --reduce 10
-& $gpuClock status --gpu 0
+& $gpuClock set --gpu 0 --domain core --reduce 10
+& $gpuClock status --gpu 0 --domain core
 # 此时启动游戏。结束测试后执行恢复。
-& $gpuClock reset --gpu 0
-& $gpuClock status --gpu 0
+& $gpuClock reset --gpu 0 --domain core
+& $gpuClock status --gpu 0 --domain core
 ~~~
 
 | 命令 | 输出或作用 |
@@ -30,9 +30,11 @@ $gpuClock = '.\build\gpu-clock.exe'
 | `list` | TSV 列表。列为序号、厂商、名称、Windows PnP 实例 ID、调频状态或不可用原因。 |
 | `count` | 当前枚举到的 PCI 图形设备数量。 |
 | `name --gpu INDEX` | 指定序号的显卡名称。 |
-| `status --gpu INDEX` | 驱动可读的核心频率配置、默认基准和可用档位。 |
-| `set --gpu INDEX --reduce PERCENT` | 写入 5、10、15 或 20 档中的一档，并读回确认。 |
-| `reset --gpu INDEX` | 将工具控制的核心频率设置写回厂商默认值，并读回确认。 |
+| `status --gpu INDEX --domain core` | 驱动可读的核心频率配置、默认基准和可用档位。 |
+| `set --gpu INDEX --domain core --reduce PERCENT` | 写入 5、10、15 或 20 档中的一档，并读回确认。 |
+| `reset --gpu INDEX --domain core` | 将核心频率设置写回厂商默认值，并读回确认。 |
+
+`status`、`set` 和 `reset` 均须显式指定 `--domain core`。
 
 序号从 **0** 开始。设备变化时先重新运行 `list` 确认序号。脚本可以把 `--gpu INDEX` 换成 `--id "PNP_INSTANCE_ID"`，使用 `list` 输出的完整实例 ID。PowerShell 里请给 ID 加引号，因为它可能包含 `&`。硬件或系统变更后，重新确认 ID。
 

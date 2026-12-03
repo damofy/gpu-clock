@@ -17,9 +17,9 @@ constexpr std::string_view usage = R"(Usage:
   gpu-clock list
   gpu-clock count
   gpu-clock name   (--gpu INDEX | --id PNP_INSTANCE_ID)
-  gpu-clock status (--gpu INDEX | --id PNP_INSTANCE_ID)
-  gpu-clock set    (--gpu INDEX | --id PNP_INSTANCE_ID) --reduce 5|10|15|20
-  gpu-clock reset  (--gpu INDEX | --id PNP_INSTANCE_ID)
+  gpu-clock status (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core
+  gpu-clock set    (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core --reduce 5|10|15|20
+  gpu-clock reset  (--gpu INDEX | --id PNP_INSTANCE_ID) --domain core
 )";
 
 std::optional<unsigned> RegistryDword(HDEVINFO devices, SP_DEVINFO_DATA& device, DWORD property)
@@ -147,6 +147,8 @@ Arguments Parse(std::span<wchar_t*> argv)
 
     if (argv.size() < 4 || argv.size() % 2 != 0)
         throw Error(ExitCode::usage, "Expected option/value pairs.");
+    const bool requiresDomain = args.verb != L"name";
+    bool domainSpecified = false;
     for (size_t i = 2; i < argv.size(); i += 2)
     {
         const std::wstring_view option(argv[i]), value(argv[i + 1]);
@@ -154,6 +156,12 @@ Arguments Parse(std::span<wchar_t*> argv)
             args.index = ParseUnsigned(value);
         else if (option == L"--id" && !args.index && args.id.empty() && !value.empty())
             args.id = value;
+        else if (option == L"--domain" && requiresDomain && !domainSpecified)
+        {
+            if (value != L"core")
+                throw Error(ExitCode::usage, "--domain must be core.");
+            domainSpecified = true;
+        }
         else if (option == L"--reduce" && args.verb == L"set" && args.reduction == 0)
         {
             const auto percent = ParseUnsigned(value);
@@ -166,6 +174,8 @@ Arguments Parse(std::span<wchar_t*> argv)
     }
     if (!args.index && args.id.empty())
         throw Error(ExitCode::usage, "Specify exactly one of --gpu or --id.");
+    if (requiresDomain && !domainSpecified)
+        throw Error(ExitCode::usage, "Specify --domain core.");
     if (args.verb == L"set" && args.reduction == 0)
         throw Error(ExitCode::usage, "set requires --reduce.");
     return args;
